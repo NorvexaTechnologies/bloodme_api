@@ -71,6 +71,7 @@ const bloodRequestSchema = new Schema(
 );
 
 bloodRequestSchema.index({ location: "2dsphere" });
+bloodRequestSchema.index({ isActive: 1, status: 1, createdAt: -1 });
 
 const BloodRequest = mongoose.model("BloodRequest", bloodRequestSchema);
 export default BloodRequest;

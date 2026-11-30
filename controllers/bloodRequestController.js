@@ -324,42 +324,69 @@ const getAllBloodRequest = async (req, res) => {
       status: "pending",
     };
 
+    let total = 0;
     if (userLat && userLng && !isNaN(userLat) && !isNaN(userLng)) {
-      // Update user location
-      await User.findByIdAndUpdate(userId, {
-        location: {
-          type: "Point",
-          coordinates: [userLng, userLat],
-        },
-      });
-
-      // Fetch blood requests with distance and latest first
-      requests = await BloodRequest.aggregate([
-        {
-          $geoNear: {
-            near: { type: "Point", coordinates: [userLng, userLat] },
-            distanceField: "distance",
-            spherical: true,
-            query: baseQuery,
+      // Update user location in parallel with fetching requests and count
+      const [, geoRequests, count] = await Promise.all([
+        User.findByIdAndUpdate(userId, {
+          location: {
+            type: "Point",
+            coordinates: [userLng, userLat],
           },
-        },
-        { $sort: { createdAt: -1 } },
-        { $skip: skip },
-        { $limit: limit },
+        }),
+        BloodRequest.aggregate([
+          {
+            $geoNear: {
+              near: { type: "Point", coordinates: [userLng, userLat] },
+              distanceField: "distance",
+              spherical: true,
+              query: baseQuery,
+            },
+          },
+          { $sort: { createdAt: -1 } },
+          { $skip: skip },
+          { $limit: limit },
+        ]),
+        BloodRequest.countDocuments(baseQuery),
       ]);
+      requests = geoRequests;
+      total = count;
     } else {
       // Fallback when location is not available
-      requests = await BloodRequest.find(baseQuery)
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit);
+      const [plainRequests, count] = await Promise.all([
+        BloodRequest.find(baseQuery)
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        BloodRequest.countDocuments(baseQuery),
+      ]);
+      requests = plainRequests;
+      total = count;
     }
 
-    const total = await BloodRequest.countDocuments({
-      isActive: true,
-      requesterId: { $ne: userId },
-      status: "pending",
-    });
+    if (requests.length > 0) {
+      const requestIds = requests.map((r) => r._id);
+      const userAccepts = await AcceptRequest.find({
+        donorId: userId,
+        requestId: { $in: requestIds },
+      })
+        .select("requestId status")
+        .lean();
+
+      const acceptStatusMap = new Map(
+        userAccepts.map((a) => [a.requestId.toString(), a.status])
+      );
+
+      requests = requests.map((r) => {
+        const donationStatus = acceptStatusMap.get(r._id.toString()) || null;
+        return {
+          ...r,
+          userDonationStatus: donationStatus,
+          isDonated: donationStatus === "approved" || donationStatus === "completed",
+        };
+      });
+    }
 
     res.status(200).json({
       msg: "Requests fetched",

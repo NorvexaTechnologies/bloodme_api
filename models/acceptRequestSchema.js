@@ -23,5 +23,8 @@ const acceptRequestSchema = new mongoose.Schema(
 );
 
 
+acceptRequestSchema.index({ donorId: 1, status: 1, updatedAt: -1 });
+acceptRequestSchema.index({ donorId: 1, requestId: 1 });
+
 const AcceptRequest = mongoose.model("AcceptRequest", acceptRequestSchema);
 export default AcceptRequest;

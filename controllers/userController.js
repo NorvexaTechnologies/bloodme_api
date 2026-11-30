@@ -328,17 +328,23 @@ const getUserDetails = async (req, res) => {
       return res.status(404).json({ msg: "User not found" });
     }
 
-    const donationRecords = await AcceptRequest.find({ donorId: user._id });
-    const donationCount = donationRecords.length;
-
-    const latestDonation = await AcceptRequest.findOne({
-      donorId: user._id,
-    }).sort({ createdAt: -1 });
+    const [donationCount, latestDonation] = await Promise.all([
+      AcceptRequest.countDocuments({
+        donorId: user._id,
+        status: "completed",
+      }),
+      AcceptRequest.findOne({
+        donorId: user._id,
+        status: "completed",
+      })
+        .sort({ updatedAt: -1, createdAt: -1 })
+        .lean(),
+    ]);
 
     let lastDonationTime = "No donations yet";
 
     if (latestDonation) {
-      const diffMs = Date.now() - new Date(latestDonation.createdAt);
+      const diffMs = Date.now() - new Date(latestDonation.updatedAt || latestDonation.createdAt);
       const diffMinutes = Math.floor(diffMs / (1000 * 60));
 
       if (diffMinutes < 60) {
