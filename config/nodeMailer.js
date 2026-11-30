@@ -4,9 +4,11 @@ import dotenv from "dotenv";
 dotenv.config();
 
 export const transporter = nodemailer.createTransport({
-  service: "gmail",
+  host: process.env.EMAIL_HOST || "smtp.hostinger.com",
+  port: parseInt(process.env.EMAIL_PORT || "465"),
+  secure: true, // true for port 465 (SSL)
   auth: {
-    user: process.env.EMAIL_USER,
+    user: process.env.EMAIL_USER, // verify@bloodme.in
     pass: process.env.EMAIL_PASS,
   },
 });

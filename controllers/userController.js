@@ -32,8 +32,8 @@ const userSignup = async (req, res) => {
 
     const userType = organizationId ? "organization" : "individual";
 
-    // Dummy OTP for testing (replace with random generator for production)
-    const otp = 123456;
+    // Generate secure 6-digit OTP
+    const otp = Math.floor(100000 + Math.random() * 900000);
     const expiryTime = Date.now() + 10 * 60 * 1000; // 10 minutes expiry
     otpExpiryMap.set(email, expiryTime);
 
