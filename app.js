@@ -51,6 +51,81 @@ app.get("/api/test", (req, res) => {
   });
 });
 
+// Android App Links verification
+app.get("/.well-known/assetlinks.json", (req, res) => {
+  const fingerprints = [
+    process.env.PLAY_APP_SIGNING_SHA256,
+    "FF:0F:09:17:5A:31:71:FE:17:B4:A9:B0:8C:61:E7:28:56:22:94:FE:67:53:61:CD:0E:CA:FC:A0:A8:6F:C2:32",
+  ].filter(Boolean);
+
+  res.type("application/json").json([
+    {
+      relation: ["delegate_permission/common.handle_all_urls"],
+      target: {
+        namespace: "android_app",
+        package_name: "com.bloodme.app",
+        sha256_cert_fingerprints: fingerprints,
+      },
+    },
+  ]);
+});
+
+// Fallback landing page for shared organization join links
+app.get("/join-org", (req, res) => {
+  const rawOrgId = String(req.query.org_id || req.query.orgId || "").trim();
+  const safeOrgId = encodeURIComponent(rawOrgId);
+  const appUrl = rawOrgId
+    ? `bloodme://register?org_id=${safeOrgId}`
+    : "bloodme://register";
+  const playUrl = "https://play.google.com/store/apps/details?id=com.bloodme.app";
+
+  res.type("html").send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Join BloodMe Organization</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f6f7f9; color: #212121;
+      display: flex; align-items: center; justify-content: center;
+      min-height: 100vh; padding: 20px;
+    }
+    .card {
+      background: #fff; border-radius: 20px; padding: 36px 28px;
+      max-width: 420px; width: 100%; text-align: center;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.08);
+    }
+    .badge {
+      display: inline-block; background: #ffebee; color: #b71c1c;
+      font-weight: 700; font-size: 13px; padding: 6px 14px;
+      border-radius: 999px; margin-bottom: 18px;
+    }
+    h1 { font-size: 24px; color: #7f0000; margin-bottom: 10px; }
+    p { font-size: 15px; color: #555; line-height: 1.5; margin-bottom: 26px; }
+    .btn {
+      display: block; width: 100%; padding: 14px 20px; border-radius: 12px;
+      font-size: 16px; font-weight: 600; text-decoration: none; margin-bottom: 12px;
+    }
+    .btn-primary { background: #b71c1c; color: #fff; }
+    .btn-secondary { background: #f1f3f5; color: #212121; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">BloodMe</div>
+    <h1>Join Our Donor Network</h1>
+    <p>Open this invite in the BloodMe app to register under this organization, or install BloodMe from Google Play first.</p>
+    <a class="btn btn-primary" href="${appUrl}">Open in BloodMe App</a>
+    <a class="btn btn-secondary" href="${playUrl}">Download on Google Play</a>
+  </div>
+  <script>window.location.href = ${JSON.stringify(appUrl)};</script>
+</body>
+</html>`);
+});
+
 app.use("/user", userRoutes);
 app.use("/request", requestRoutes);
 app.use("/organization", organizationRoutes);
