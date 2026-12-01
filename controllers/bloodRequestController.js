@@ -126,6 +126,16 @@ const approveRespond = async (req, res) => {
       { new: true, upsert: true }
     );
 
+    // Sync donor's donation count and latest donation date immediately
+    const updatedDonationCount = await AcceptRequest.countDocuments({
+      donorId,
+      status: { $in: ["approved", "completed"] },
+    });
+    await User.findByIdAndUpdate(donorId, {
+      donationCount: updatedDonationCount,
+      latestDonationDate: new Date(),
+    });
+
     saveAccept = await saveAccept.populate(
       "donorId",
       "name phoneNumber bloodType"
@@ -190,15 +200,14 @@ const acceptBloodRequest = async (req, res) => {
     request.selectedDonor = donorId;
     await request.save();
 
-    // Update donor's donation count and latest donation date
+    // Update donor's donation count and latest donation date without double-counting
     const donor = await User.findById(donorId);
     if (donor) {
-      donor.donationCount = (donor.donationCount || 0) + 1;
-
-      // Set latest donation date to 2 days ago
-      const twoDaysAgo = new Date();
-      twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
-      donor.latestDonationDate = twoDaysAgo;
+      donor.donationCount = await AcceptRequest.countDocuments({
+        donorId,
+        status: { $in: ["approved", "completed"] },
+      });
+      donor.latestDonationDate = new Date();
 
       await donor.save();
 
@@ -458,7 +467,7 @@ const getHistory = async (req, res) => {
     const limit = Math.max(parseInt(req.query.limit) || 10, 1);
     const skip = (page - 1) * limit;
 
-    const filter = { donorId: userId, status: "completed" };
+    const filter = { donorId: userId, status: { $in: ["approved", "completed"] } };
 
     const totalItems = await AcceptRequest.countDocuments(filter);
     const totalPages = Math.ceil(totalItems / limit);

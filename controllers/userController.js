@@ -328,37 +328,40 @@ const getUserDetails = async (req, res) => {
       return res.status(404).json({ msg: "User not found" });
     }
 
+    const donationStatuses = ["approved", "completed"];
+
     const [donationCount, latestDonation] = await Promise.all([
       AcceptRequest.countDocuments({
         donorId: user._id,
-        status: "completed",
+        status: { $in: donationStatuses },
       }),
       AcceptRequest.findOne({
         donorId: user._id,
-        status: "completed",
+        status: { $in: donationStatuses },
       })
         .sort({ updatedAt: -1, createdAt: -1 })
         .lean(),
     ]);
 
     let lastDonationTime = "No donations yet";
+    let lastDonationDate = user.latestDonationDate || null;
 
     if (latestDonation) {
-      const diffMs = Date.now() - new Date(latestDonation.updatedAt || latestDonation.createdAt);
-      const diffMinutes = Math.floor(diffMs / (1000 * 60));
-
-      if (diffMinutes < 60) {
-        lastDonationTime = `${diffMinutes} minutes ago`;
-      } else if (diffMinutes < 1440) {
-        const diffHours = Math.floor(diffMinutes / 60);
-        lastDonationTime = `${diffHours} hours ago`;
-      } else if (diffMinutes < 10080) {
-        const diffDays = Math.floor(diffMinutes / 1440);
-        lastDonationTime = `${diffDays} days ago`;
-      } else {
-        const diffWeeks = Math.floor(diffMinutes / 10080);
-        lastDonationTime = `${diffWeeks} weeks ago`;
-      }
+      const latestDate = new Date(
+        latestDonation.updatedAt || latestDonation.createdAt
+      );
+      lastDonationDate = latestDate;
+      lastDonationTime = latestDate.toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+    } else if (lastDonationDate) {
+      lastDonationTime = new Date(lastDonationDate).toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
     }
 
     return res.status(200).json({
@@ -367,6 +370,7 @@ const getUserDetails = async (req, res) => {
         user,
         totalDonations: donationCount,
         lastDonation: lastDonationTime,
+        lastDonationDate,
       },
     });
 
