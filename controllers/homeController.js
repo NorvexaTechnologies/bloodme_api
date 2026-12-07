@@ -1,6 +1,7 @@
 import Banner from "../models/bannerSchema.js";
 import BloodRequest from "../models/bloodrequestSchema.js";
 import User from "../models/userSchema.js";
+import { friendlyError } from "../utils/friendlyError.js";
 
 const getHomeData = async (req, res) => {
     try {
@@ -10,12 +11,19 @@ const getHomeData = async (req, res) => {
         const userLat = parseFloat(lat);
         const userLng = parseFloat(lng);
 
-        // 1. AUTO-EXPIRE BANNERS (Reusable logic from bannerController)
+        // 1. AUTO-EXPIRE BANNERS & OLD BLOOD REQUESTS (7 days)
         const now = new Date();
-        await Banner.updateMany(
-            { endDate: { $lt: now }, isActive: true },
-            { $set: { isActive: false } }
-        );
+        const requestExpiryCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+        await Promise.all([
+            Banner.updateMany(
+                { endDate: { $lt: now }, isActive: true },
+                { $set: { isActive: false } }
+            ),
+            BloodRequest.updateMany(
+                { isActive: true, status: "pending", createdAt: { $lt: requestExpiryCutoff } },
+                { $set: { isActive: false } }
+            ),
+        ]);
 
         // 2. UPDATE USER (Location & FCM Token) if logged in
         if (userId) {
@@ -51,6 +59,7 @@ const getHomeData = async (req, res) => {
                             isActive: true,
                             ...(userId ? { requesterId: { $ne: userId } } : {}),
                             status: "pending",
+                            createdAt: { $gte: requestExpiryCutoff },
                         },
                     },
                 },
@@ -62,6 +71,7 @@ const getHomeData = async (req, res) => {
             requestPromise = BloodRequest.find({
                 isActive: true,
                 status: "pending",
+                createdAt: { $gte: requestExpiryCutoff },
                 ...(userId ? { requesterId: { $ne: userId } } : {}),
             })
                 .sort({ createdAt: -1 })
@@ -72,6 +82,8 @@ const getHomeData = async (req, res) => {
         const [banners, requests] = await Promise.all([bannerPromise, requestPromise]);
 
         res.status(200).json({
+            success: true,
+            message: "Home data fetched successfully",
             msg: "Home data fetched successfully",
             data: {
                 banners,
@@ -79,8 +91,9 @@ const getHomeData = async (req, res) => {
             },
         });
     } catch (error) {
-        console.error("Error fetching home data:", error);
-        res.status(500).json({ msg: "Server error", error: error.message });
+        console.error("Home data fetch error:", error);
+        const { status, message } = friendlyError(error);
+        return res.status(status).json({ success: false, message });
     }
 };
 

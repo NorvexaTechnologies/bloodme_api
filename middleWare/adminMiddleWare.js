@@ -1,6 +1,7 @@
 import AsyncHandler from "express-async-handler";
 import jwt from "jsonwebtoken";
 import Admin from "../models/adminSchema.js";
+import { friendlyError } from "../utils/friendlyError.js";
 
 const protectAdmin = AsyncHandler(async (req, res, next) => {
   try {
@@ -14,7 +15,10 @@ const protectAdmin = AsyncHandler(async (req, res, next) => {
     }
 
     if (!token) {
-      return res.status(401).json({ msg: "No token provided" });
+      return res.status(401).json({
+        success: false,
+        message: "Please log in again to continue.",
+      });
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET_KEY);
@@ -22,14 +26,21 @@ const protectAdmin = AsyncHandler(async (req, res, next) => {
     const admin = await Admin.findById(decoded.id);
 
     if (!admin) {
-      return res.status(401).json({ msg: "Admin not found" });
+      return res.status(401).json({
+        success: false,
+        message: "Please log in again to continue.",
+      });
     }
 
     req.admin = admin;
     next();
   } catch (error) {
     console.error("Admin auth error:", error);
-    return res.status(401).json({ msg: "Not authorized, invalid token" });
+    const { status, message } = friendlyError(error);
+    return res.status(status === 500 ? 401 : status).json({
+      success: false,
+      message: status === 500 ? "Please log in again to continue." : message,
+    });
   }
 });
 

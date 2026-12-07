@@ -1,9 +1,7 @@
 import Organization from "../models/organizationSchema.js";
-import protect from "../middleWare/userMiddleWare.js";
 import generateToken from "../utils/generateToken.js";
-import User from '../models/userSchema.js'
-
-
+import User from "../models/userSchema.js";
+import { friendlyError } from "../utils/friendlyError.js";
 
 const organizationSignup = async (req, res) => {
   try {
@@ -19,9 +17,33 @@ const organizationSignup = async (req, res) => {
       state,
       pincode,
       password,
-    } = req.body;
+    } = req.body || {};
 
+    if (
+      !orgName ||
+      !organizationType ||
+      !licenseNo ||
+      !contactPerson ||
+      !email ||
+      !phone ||
+      !address ||
+      !city ||
+      !state ||
+      !pincode ||
+      !password
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Please fill in all required fields.",
+      });
+    }
 
+    if (String(password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 6 characters.",
+      });
+    }
 
     const newOrg = new Organization({
       orgName,
@@ -35,81 +57,98 @@ const organizationSignup = async (req, res) => {
       state,
       pincode,
       password,
-
     });
 
     await newOrg.save();
 
-
-    res.status(201).json({
+    return res.status(201).json({
+      success: true,
+      message: "Organization registered successfully",
       msg: "Organization registered successfully",
       data: newOrg,
     });
-
   } catch (error) {
-    console.error("Error during organization signup:", error);
-    res.status(500).json({ msg: "Server error", error: error.message });
+    console.error("Organization signup error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
-
 const organizationLogin = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
+
+    if (!email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: "Please fill in all required fields.",
+      });
+    }
 
     const org = await Organization.findOne({ email });
     if (!org) {
-      return res.status(404).json({ msg: "Organization not found" });
+      return res.status(401).json({
+        success: false,
+        message: "Incorrect email or password.",
+      });
     }
 
     const isMatch = await org.matchPassword(password);
     if (!isMatch) {
-      return res.status(401).json({ msg: "Invalid credentials" });
+      return res.status(401).json({
+        success: false,
+        message: "Incorrect email or password.",
+      });
     }
 
     const token = generateToken(org._id);
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "Login successful",
       msg: "Login successful",
       token,
       data: org,
     });
   } catch (error) {
-    console.error("Error during organization login:", error);
-    res.status(500).json({ msg: "Server error", error: error.message });
+    console.error("Organization login error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
 const fetchOrgDetails = async (req, res) => {
   try {
     const id = req.organization._id;
-    console.log("Organization ID:", id);
 
     // Fetch organization details
     const getOrgDetails = await Organization.findById(id);
     if (!getOrgDetails) {
       return res.status(404).json({
-        msg: "Invalid ID or data not found",
+        success: false,
+        message: "Organization not found.",
       });
     }
 
-    // Count how many users have this organizationId
-    const userCount = await User.countDocuments({ organizationId: id });
+    // Count only verified donors linked to this organization
+    const userCount = await User.countDocuments({
+      organizationId: id,
+      isVerified: true,
+    });
 
     return res.status(200).json({
+      success: true,
+      message: "Details fetched successfully",
       msg: "Details fetched successfully",
       data: {
         organization: getOrgDetails,
         totalUsers: userCount,
       },
     });
-
-  } catch (err) {
-    console.error("Error during fetching the data", err);
-    return res.status(500).json({
-      msg: "Internal Server Error",
-      error: err.message,
-    });
+  } catch (error) {
+    console.error("Fetch organization details error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -121,15 +160,20 @@ const updateOrgInfo = async (req, res) => {
     });
     if (!updateDetails) {
       return res.status(404).json({
-        msg: "invalid id or data not found",
+        success: false,
+        message: "Organization not found.",
       });
     }
     return res.status(200).json({
+      success: true,
+      message: "Organization updated successfully",
       msg: "org data updated successfully",
       data: updateDetails,
     });
-  } catch (err) {
-    console.error("error during updating the details");
+  } catch (error) {
+    console.error("Update organization info error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -140,7 +184,11 @@ const getAllUsers = async (req, res) => {
     const lastId = req.query.lastId; // for infinite scroll
     const search = req.query.search?.trim() || "";
 
-    const filter = { userType: "organization", organizationId: orgId };
+    const filter = {
+      userType: "organization",
+      organizationId: orgId,
+      isVerified: true,
+    };
 
     if (search) {
       filter.$or = [
@@ -164,38 +212,40 @@ const getAllUsers = async (req, res) => {
     const totalFetched = users.length;
     const hasMore = totalFetched === limit; // if less than limit, no more users
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "Users fetched successfully",
       msg: "Users fetched successfully",
       users,
       hasMore,
       lastId: users.length ? users[users.length - 1]._id : null,
     });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ msg: err.message });
+  } catch (error) {
+    console.error("Get organization users error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
-
-
 
 const removeUserDetails = async (req, res) => {
   try {
     const id = req.params.id;
     const deleteUser = await User.findByIdAndDelete(id);
     if (!deleteUser) {
-      return res.status(400).json({
-        msg: "invalid user id",
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
       });
     }
     return res.status(200).json({
+      success: true,
+      message: "User details removed successfully",
       msg: "user details removed successfully",
     });
-  } catch (err) {
-    console.error("error during deleting user", err);
-    return res.status(500).json({
-      msg: "Internal Server Error",
-      error: err.message,
-    });
+  } catch (error) {
+    console.error("Remove user error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -210,7 +260,10 @@ const updateUserDetails = async (req, res) => {
 
       const targetUser = await User.findById(targetUserId);
       if (!targetUser) {
-        return res.status(404).json({ msg: "User not found" });
+        return res.status(404).json({
+          success: false,
+          message: "User not found.",
+        });
       }
 
       // Allow updating user even if they don't have orgId yet
@@ -220,7 +273,8 @@ const updateUserDetails = async (req, res) => {
         targetUser.organizationId.toString() !== loggedInOrgId.toString()
       ) {
         return res.status(403).json({
-          msg: "You are not authorized to update this user",
+          success: false,
+          message: "You are not authorized to update this user.",
         });
       }
     }
@@ -265,35 +319,52 @@ const updateUserDetails = async (req, res) => {
       { new: true }
     );
 
+    if (!updatedUser) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
     return res.status(200).json({
+      success: true,
+      message: "User updated successfully",
       msg: "User updated successfully",
       data: updatedUser,
     });
-  } catch (err) {
-    console.error("Error updating user details:", err);
-    res.status(500).json({ msg: err.message });
+  } catch (error) {
+    console.error("Update user details error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
-
 
 const organizationLink = async (req, res) => {
   try {
     const orgId = req.body.orgId || req.organization?._id;
 
     if (!orgId) {
-      return res.status(400).json({ msg: "Organization ID is required" });
+      return res.status(400).json({
+        success: false,
+        message: "Please fill in all required fields.",
+      });
     }
 
     const organization = await Organization.findById(orgId);
     if (!organization) {
-      return res.status(404).json({ msg: "Organization not found" });
+      return res.status(404).json({
+        success: false,
+        message: "Organization not found.",
+      });
     }
 
-    const baseUrl = process.env.FRONTEND_URL || "https://bloodmeapi.onrender.com";
-    const joinLink = `${baseUrl}/join-organization?orgId=${orgId}`;
+    const baseUrl =
+      process.env.FRONTEND_URL || "https://bloodmeapi.eurolinktechnologies.com";
+    const joinLink = `${baseUrl}/join-org?org_id=${orgId}`;
     const deepLink = `bloodme://register?org_id=${orgId}`;
 
     return res.status(200).json({
+      success: true,
       message: "Organization join link created successfully",
       link: joinLink,
       webLink: joinLink,
@@ -301,9 +372,10 @@ const organizationLink = async (req, res) => {
       orgId: orgId,
       orgName: organization.orgName,
     });
-  } catch (err) {
-    console.error("Error creating organization link:", err);
-    res.status(500).json({ msg: "Server error", error: err.message });
+  } catch (error) {
+    console.error("Create organization link error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -316,16 +388,19 @@ const getAllOrganizations = async (req, res) => {
       .skip(skip)
       .limit(limit);
     const total = await Organization.countDocuments();
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "Organizations fetched successfully",
       msg: "Organizations fetched successfully",
       data: organizations,
       total,
       page,
       pages: Math.ceil(total / limit),
     });
-  } catch (err) {
-    console.error("Error fetching organizations:", err);
-    res.status(500).json({ msg: "Server error", error: err.message });
+  } catch (error) {
+    console.error("Fetch organizations error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 

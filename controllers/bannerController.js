@@ -1,5 +1,6 @@
 import Banner from "../models/bannerSchema.js";
 import cloudinary from "../utils/cloudinary.js";
+import { friendlyError } from "../utils/friendlyError.js";
 
 // Helper function to sanitize filename
 const sanitizeFileName = (filename) => {
@@ -23,12 +24,17 @@ const createBanner = async (req, res) => {
     const bannerStartDate = new Date(startDate + "T00:00:00");
     if (bannerStartDate < now) {
       return res.status(400).json({
-        msg: "Banners can only be scheduled from today onwards.",
+        success: false,
+        message: "Banners can only be scheduled from today onwards.",
       });
     }
 
-    if (!req.file)
-      return res.status(400).json({ msg: "AdImageUrl file is required" });
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: "Please fill in all required fields.",
+      });
+    }
 
     // ✅ Sanitize the filename
     const originalName = req.file.originalname;
@@ -61,11 +67,16 @@ const createBanner = async (req, res) => {
     });
 
     await newBanner.save();
-    res
-      .status(201)
-      .json({ msg: "Banner created successfully", data: newBanner });
-  } catch (err) {
-    res.status(500).json({ msg: "Server error", error: err.message });
+    return res.status(201).json({
+      success: true,
+      message: "Banner created successfully",
+      msg: "Banner created successfully",
+      data: newBanner,
+    });
+  } catch (error) {
+    console.error("Create banner error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -74,7 +85,12 @@ const updateBanner = async (req, res) => {
   try {
     const id = req.params.id;
     const banner = await Banner.findById(id);
-    if (!banner) return res.status(404).json({ msg: "Banner not found" });
+    if (!banner) {
+      return res.status(404).json({
+        success: false,
+        message: "Banner not found.",
+      });
+    }
 
     let updatedFields = { ...req.body };
 
@@ -86,7 +102,8 @@ const updateBanner = async (req, res) => {
       const bannerStartDate = new Date(req.body.startDate + "T00:00:00");
       if (bannerStartDate < now) {
         return res.status(400).json({
-          msg: "Banners can only be scheduled from today onwards.",
+          success: false,
+          message: "Banners can only be scheduled from today onwards.",
         });
       }
     }
@@ -135,13 +152,16 @@ const updateBanner = async (req, res) => {
     const updatedBanner = await Banner.findByIdAndUpdate(id, updatedFields, {
       new: true,
     });
-    res
-      .status(200)
-      .json({ msg: "Banner updated successfully", data: updatedBanner });
-  } catch (err) {
-    res
-      .status(500)
-      .json({ msg: "Failed to update banner", error: err.message });
+    return res.status(200).json({
+      success: true,
+      message: "Banner updated successfully",
+      msg: "Banner updated successfully",
+      data: updatedBanner,
+    });
+  } catch (error) {
+    console.error("Update banner error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -179,17 +199,19 @@ const fetchAllBanners = async (req, res) => {
     const totalPages = Math.ceil(totalItems / limit);
 
     // ----- 6. Respond to client -----
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "Banners fetched successfully",
       msg: "Banners fetched successfully",
       data: banners,
       page,
       totalPages,
       totalItems,
     });
-
-  } catch (err) {
-    console.error("Banner fetch error:", err.message);
-    res.status(500).json({ msg: "Server error", error: err.message });
+  } catch (error) {
+    console.error("Fetch banners error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -198,11 +220,23 @@ const getEachBanner = async (req, res) => {
   try {
     const id = req.params.id;
     const banner = await Banner.findById(id);
-    if (!banner) return res.status(404).json({ msg: "Banner not found" });
+    if (!banner) {
+      return res.status(404).json({
+        success: false,
+        message: "Banner not found.",
+      });
+    }
 
-    res.status(200).json({ msg: "Banner fetched successfully", data: banner });
-  } catch (err) {
-    res.status(500).json({ msg: "Failed to fetch banner", error: err.message });
+    return res.status(200).json({
+      success: true,
+      message: "Banner fetched successfully",
+      msg: "Banner fetched successfully",
+      data: banner,
+    });
+  } catch (error) {
+    console.error("Get banner error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -210,13 +244,21 @@ const deleteBanner = async (req, res) => {
   try {
     const id = req.params.id;
     const banner = await Banner.findByIdAndDelete(id);
-    res.status(200).json({
+    if (!banner) {
+      return res.status(404).json({
+        success: false,
+        message: "Banner not found.",
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      message: "Banner deleted successfully",
       msg: "banner deleted successfully",
     });
-  } catch (err) {
-    res
-      .status(500)
-      .json({ msg: "Failed to delete banner", error: err.message });
+  } catch (error) {
+    console.error("Delete banner error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 

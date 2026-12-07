@@ -26,6 +26,7 @@ export const sendOtpMail = async (email, otp) => {
     await transporter.sendMail(mailOptions);
     console.log("✅ OTP email sent to:", email);
   } catch (error) {
-    console.error("❌ Error sending OTP email:", error);
+    console.error("OTP email error:", error);
+    throw error;
   }
 };

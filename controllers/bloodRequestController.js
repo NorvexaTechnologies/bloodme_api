@@ -2,13 +2,12 @@ import BloodRequest from "../models/bloodrequestSchema.js";
 import User from "../models/userSchema.js";
 import AcceptRequest from "../models/acceptRequestSchema.js";
 import { sendPushNotification, sendMulticastNotification } from "../utils/firebase.js";
+import { friendlyError } from "../utils/friendlyError.js";
 
 
 // CREATE BLOOD REQUEST AND NOTIFY DONORS
 const bloodRequest = async (req, res) => {
   try {
-    console.log("Creating blood request with body:", req.body);
-
     const {
       requesterId,
       bloodGroup,
@@ -21,7 +20,7 @@ const bloodRequest = async (req, res) => {
       notes,
       location,
       priority,
-    } = req.body;
+    } = req.body || {};
 
     const actualRequesterId = requesterId || req.user?._id;
     const actualBloodGroup = bloodGroup || bloodType;
@@ -31,16 +30,16 @@ const bloodRequest = async (req, res) => {
 
     if (longitude === undefined || latitude === undefined || isNaN(Number(longitude)) || isNaN(Number(latitude))) {
       return res.status(400).json({
-        msg: "Invalid location format. Coordinates [lng, lat] or latitude/longitude required.",
+        success: false,
+        message: "Please fill in all required fields.",
       });
     }
 
-    if (!actualRequesterId) {
-      return res.status(400).json({ msg: "Requester ID is required" });
-    }
-
-    if (!actualBloodGroup) {
-      return res.status(400).json({ msg: "Blood group/type is required" });
+    if (!actualRequesterId || !actualBloodGroup) {
+      return res.status(400).json({
+        success: false,
+        message: "Please fill in all required fields.",
+      });
     }
 
     const newRequest = new BloodRequest({
@@ -62,7 +61,6 @@ const bloodRequest = async (req, res) => {
     });
 
     const savedRequest = await newRequest.save();
-    console.log("Saved request:", savedRequest);
 
     // Send push notification to matching donors
     try {
@@ -87,13 +85,16 @@ const bloodRequest = async (req, res) => {
       console.error("Error sending push notification for blood request:", notifErr);
     }
 
-    res.status(201).json({
+    return res.status(201).json({
+      success: true,
+      message: "Blood request created successfully",
       msg: "Blood request created successfully",
       data: savedRequest,
     });
   } catch (error) {
-    console.error("Error creating blood request:", error);
-    res.status(500).json({ msg: "Server error", error: error.message });
+    console.error("Create blood request error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -113,14 +114,17 @@ const approveRespond = async (req, res) => {
 
     const request = await BloodRequest.findById(requestId);
     if (!request) {
-      return res.status(404).json({ msg: "Blood request not found" });
+      return res.status(404).json({
+        success: false,
+        message: "Blood request not found.",
+      });
     }
 
     // Create/update AcceptRequest
     let saveAccept = await AcceptRequest.findOneAndUpdate(
       { requestId, donorId },
       {
-        organizationId: donor.organizationId || null,
+        organizationId: donor?.organizationId || null,
         status: "approved",
       },
       { new: true, upsert: true }
@@ -159,33 +163,48 @@ const approveRespond = async (req, res) => {
       console.error("Error sending push notification to requester:", notifErr);
     }
 
-
-
-    res.json({
+    return res.status(200).json({
+      success: true,
+      message: "Donor confirmed donation & notification sent!",
       msg: "Donor confirmed donation & notification sent!",
       savedResponse: saveAccept,
       bloodRequestStatus: request.status,
     });
-
-  } catch (err) {
-    console.error("Error in approveRespond:", err);
-    res.status(500).json({ error: err.message });
+  } catch (error) {
+    console.error("Approve respond error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
 const acceptBloodRequest = async (req, res) => {
   try {
     const requestId = req.params.id;
-    const { donorId } = req.body;
+    const { donorId } = req.body || {};
     const requesterId = req.user._id;
+
+    if (!donorId) {
+      return res.status(400).json({
+        success: false,
+        message: "Please fill in all required fields.",
+      });
+    }
 
     // Find the blood request
     const request = await BloodRequest.findById(requestId);
-    if (!request) return res.status(404).json({ msg: "Request not found" });
+    if (!request) {
+      return res.status(404).json({
+        success: false,
+        message: "Blood request not found.",
+      });
+    }
 
     // Only the requester can mark the donation as completed
     if (request.requesterId.toString() !== requesterId.toString()) {
-      return res.status(403).json({ msg: "You cannot complete this donation" });
+      return res.status(403).json({
+        success: false,
+        message: "You cannot complete this donation.",
+      });
     }
 
     // Update AcceptRequest record
@@ -226,28 +245,33 @@ const acceptBloodRequest = async (req, res) => {
           console.error("Error sending push notification to donor:", notifErr);
         }
       }
-
-
     }
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "Donation completed successfully",
       msg: "Donation completed successfully",
       acceptRecord,
       updatedBloodRequest: request,
     });
-  } catch (err) {
-    console.error("Error in acceptBloodRequest:", err);
-    res.status(500).json({ msg: "Server error", error: err.message });
+  } catch (error) {
+    console.error("Accept blood request error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
 // REJECT BLOOD REQUEST
 const rejectBloodRequest = async (req, res) => {
   try {
-    const { requestId, donorId } = req.body;
+    const { requestId, donorId } = req.body || {};
 
-    if (!requestId || !donorId)
-      return res.status(400).json({ msg: "Request ID and Donor ID are required" });
+    if (!requestId || !donorId) {
+      return res.status(400).json({
+        success: false,
+        message: "Please fill in all required fields.",
+      });
+    }
 
     // Update the AcceptRequest only
     const updatedAccept = await AcceptRequest.findOneAndUpdate(
@@ -256,15 +280,16 @@ const rejectBloodRequest = async (req, res) => {
       { new: true, upsert: true } // upsert: create record if it doesn't exist
     );
 
-
-
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "Donor response updated successfully",
       msg: "Donor response updated successfully",
       data: updatedAccept,
     });
-  } catch (err) {
-    console.error("Error updating donor response:", err);
-    res.status(500).json({ msg: "Server error", error: err.message });
+  } catch (error) {
+    console.error("Reject blood request error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -283,7 +308,8 @@ const getAllRequestByStatus = async (req, res) => {
     const allowedStatus = ["approved", "accepted", "completed"];
     if (status && !allowedStatus.includes(status)) {
       return res.status(400).json({
-        msg: "Invalid status value. Allowed: approved, accepted, completed",
+        success: false,
+        message: "Some of the information sent is invalid. Please try again.",
       });
     }
 
@@ -301,7 +327,9 @@ const getAllRequestByStatus = async (req, res) => {
       .skip(skip)
       .limit(limit);
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "Accepted requests fetched successfully",
       msg: "Accepted requests fetched successfully",
       statusFilter: status || "all",
       page,
@@ -309,9 +337,10 @@ const getAllRequestByStatus = async (req, res) => {
       totalItems,
       data: acceptedRequests,
     });
-  } catch (err) {
-    console.error("Error fetching accepted requests:", err);
-    res.status(500).json({ msg: "Server error", error: err.message });
+  } catch (error) {
+    console.error("Get requests by status error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -326,12 +355,21 @@ const getAllBloodRequest = async (req, res) => {
     const limit = parseInt(req.query.limit) || 10;
     const skip = (page - 1) * limit;
 
+    const expiryCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
     let requests = [];
     const baseQuery = {
       isActive: true,
       requesterId: { $ne: userId },
       status: "pending",
+      createdAt: { $gte: expiryCutoff },
     };
+
+    // Auto-expire stale pending requests older than 7 days
+    await BloodRequest.updateMany(
+      { isActive: true, status: "pending", createdAt: { $lt: expiryCutoff } },
+      { $set: { isActive: false } }
+    );
 
     let total = 0;
     if (userLat && userLng && !isNaN(userLat) && !isNaN(userLng)) {
@@ -397,7 +435,9 @@ const getAllBloodRequest = async (req, res) => {
       });
     }
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "Requests fetched",
       msg: "Requests fetched",
       data: requests,
       page,
@@ -406,7 +446,9 @@ const getAllBloodRequest = async (req, res) => {
       hasMore: page * limit < total,
     });
   } catch (error) {
-    res.status(500).json({ msg: "Server error", error: error.message });
+    console.error("Get all blood requests error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -414,11 +456,22 @@ const getAllBloodRequest = async (req, res) => {
 const getBloodRequest = async (req, res) => {
   try {
     const request = await BloodRequest.findById(req.params.id);
-    if (!request) return res.status(404).json({ msg: "Request not found" });
-    res.status(200).json({ msg: "Request fetched", data: request });
-  } catch (err) {
-    console.error("Error fetching request:", err);
-    res.status(500).json({ msg: "Server error", error: err.message });
+    if (!request) {
+      return res.status(404).json({
+        success: false,
+        message: "Blood request not found.",
+      });
+    }
+    return res.status(200).json({
+      success: true,
+      message: "Request fetched",
+      msg: "Request fetched",
+      data: request,
+    });
+  } catch (error) {
+    console.error("Get blood request error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -426,7 +479,12 @@ const getBloodRequest = async (req, res) => {
 const getUserById = async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
-    if (!user) return res.status(404).json({ msg: "User not found" });
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
 
     const page = Math.max(parseInt(req.query.page) || 1, 1);
     const limit = Math.max(parseInt(req.query.limit) || 10, 1);
@@ -441,16 +499,19 @@ const getUserById = async (req, res) => {
       .skip(skip)
       .limit(limit);
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "User history fetched",
       msg: "User history fetched",
       page,
       totalPages,
       totalItems,
       data: history,
     });
-  } catch (err) {
-    console.error("Error fetching user history:", err);
-    res.status(500).json({ msg: "Server error", error: err.message });
+  } catch (error) {
+    console.error("Get user history error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -461,7 +522,12 @@ const getHistory = async (req, res) => {
 
     // Validate user
     const user = await User.findById(userId);
-    if (!user) return res.status(404).json({ msg: "User not found" });
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
 
     const page = Math.max(parseInt(req.query.page) || 1, 1);
     const limit = Math.max(parseInt(req.query.limit) || 10, 1);
@@ -475,26 +541,27 @@ const getHistory = async (req, res) => {
     const history = await AcceptRequest.find(filter)
       .populate({
         path: "requestId",
-        select: "hospitalName patientName hospitalAddress createdAt units",
+        select: "hospitalName patientName hospitalAddress createdAt units bloodGroup priority phoneNumber notes",
       })
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit);
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "Completed history fetched successfully",
       msg: "Completed history fetched successfully",
       statusFilter: "completed",
+      count: totalItems,
       page,
       totalPages,
       totalItems,
       data: history,
     });
-  } catch (err) {
-    console.error("Error fetching history:", err);
-    res.status(500).json({
-      msg: "Server error",
-      error: err.message,
-    });
+  } catch (error) {
+    console.error("Get donation history error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
@@ -518,31 +585,159 @@ const getDonorsList = async (req, res) => {
       .skip(skip)
       .limit(limit);
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
+      message: "Donors list fetched successfully",
       msg: "Donors list fetched successfully",
       page,
       totalPages,
       totalItems,
       data: donors,
     });
-  } catch (err) {
-    console.error("Error fetching donors list:", err);
-    res.status(500).json({ msg: "Server error", error: err.message });
+  } catch (error) {
+    console.error("Get donors list error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
 };
 
 const getBloodUnits = async (req, res) => {
   try {
-    const unitsCount = await BloodRequest.countDocuments({ status: 'completed' })
-    res.status(200).json({
+    const unitsCount = await BloodRequest.countDocuments({ status: 'completed' });
+    return res.status(200).json({
+      success: true,
+      message: "Count fetched successfully",
       msg: "count fetched successfully",
-      count: unitsCount
-    })
-  } catch (err) {
-    console.error("Error fetching donors list:", err);
-    res.status(500).json({ msg: "Server error", error: err.message });
+      count: unitsCount,
+    });
+  } catch (error) {
+    console.error("Get blood units error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
   }
-}
+};
+
+// GET LOGGED-IN USER'S OWN POSTED BLOOD REQUESTS + DONOR RESPONSES
+const getMyRequests = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const requests = await BloodRequest.find({ requesterId: userId })
+      .sort({ createdAt: -1 })
+      .lean();
+
+    if (requests.length === 0) {
+      return res.status(200).json({
+        success: true,
+        message: "Your blood requests fetched successfully",
+        data: [],
+      });
+    }
+
+    const requestIds = requests.map((r) => r._id);
+    const accepts = await AcceptRequest.find({ requestId: { $in: requestIds } })
+      .populate("donorId", "name bloodType phoneNumber email")
+      .select("requestId donorId remarks distanceInKm status createdAt updatedAt")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const donorMap = new Map();
+    for (const accept of accepts) {
+      const key = accept.requestId.toString();
+      if (!donorMap.has(key)) donorMap.set(key, []);
+      donorMap.get(key).push(accept);
+    }
+
+    const enriched = requests.map((r) => {
+      const donors = donorMap.get(r._id.toString()) || [];
+      return {
+        ...r,
+        donors,
+        donorCount: donors.length,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Your blood requests fetched successfully",
+      data: enriched,
+    });
+  } catch (error) {
+    console.error("Get my blood requests error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
+  }
+};
+
+// CLOSE / MARK FULFILLED BLOOD REQUEST (OWNER ONLY)
+const closeBloodRequest = async (req, res) => {
+  try {
+    const request = await BloodRequest.findById(req.params.id);
+    if (!request) {
+      return res.status(404).json({
+        success: false,
+        message: "Blood request not found.",
+      });
+    }
+
+    if (request.requesterId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to close this request.",
+      });
+    }
+
+    request.isActive = false;
+    request.status = "completed";
+    await request.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Blood request closed successfully",
+      data: request,
+    });
+  } catch (error) {
+    console.error("Close blood request error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
+  }
+};
+
+// DELETE BLOOD REQUEST (OWNER ONLY)
+const deleteBloodRequest = async (req, res) => {
+  try {
+    const request = await BloodRequest.findById(req.params.id);
+    if (!request) {
+      return res.status(404).json({
+        success: false,
+        message: "Blood request not found.",
+      });
+    }
+
+    if (request.requesterId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to delete this request.",
+      });
+    }
+
+    await Promise.all([
+      BloodRequest.deleteOne({ _id: request._id }),
+      AcceptRequest.deleteMany({
+        requestId: request._id,
+        status: { $ne: "completed" },
+      }),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      message: "Blood request deleted successfully",
+    });
+  } catch (error) {
+    console.error("Delete blood request error:", error);
+    const { status, message } = friendlyError(error);
+    return res.status(status).json({ success: false, message });
+  }
+};
 
 export {
   bloodRequest,
@@ -555,7 +750,10 @@ export {
   getUserById,
   getHistory,
   getDonorsList,
-  getBloodUnits
+  getBloodUnits,
+  getMyRequests,
+  closeBloodRequest,
+  deleteBloodRequest
 };
 
 //if the donation completed by the user update the donationCount in user schema and also the latest donation date which 2 days ago from today// Also update the request status to completed
